@@ -1,80 +1,99 @@
 #!/bin/bash
 set -u
-OUT=/tmp/out; rm -rf "$OUT"; mkdir -p "$OUT/subs" "$OUT/dns" "$OUT/api" "$OUT/npm" "$OUT/web"
+OUT=/tmp/out; rm -rf "$OUT"; mkdir -p "$OUT/web" "$OUT/npm" "$OUT/api" "$OUT/docs"
 echo "### START $(date -u +%FT%TZ)"
-curl -sS -m 90 -A 'Mozilla/5.0' "https://crt.sh/?q=%25.hashflow.com&output=json" -o "$OUT/crt.json" 2>"$OUT/crt.err" || true
-python3 - <<'PY'
-import json,subprocess,concurrent.futures,re,os,shutil
-OUT='/tmp/out'
-names=set(['hashflow.com','www.hashflow.com','app.hashflow.com','api.hashflow.com','docs.hashflow.com','blog.hashflow.com','trade.hashflow.com','staging.hashflow.com','beta.hashflow.com'])
-try:
-    d=json.load(open('/tmp/out/crt.json'))
-    for row in d:
-        for n in row.get('name_value','').split('\n'):
-            n=n.strip().lower().lstrip('*.')
-            if n.endswith('.hashflow.com') or n=='hashflow.com': names.add(n)
-except Exception as e:
-    open('/tmp/out/crt.err','a').write('\n'+str(e))
-names=sorted(names)
-open('/tmp/out/subnames.txt','w').write('\n'.join(names)+'\n')
-print('names',len(names))
-def doh(name):
-    res={}
-    for t in ('A','CNAME'):
-        try:
-            r=subprocess.run(['curl','-sS','-m','12','-H','accept: application/dns-json',f'https://cloudflare-dns.com/dns-query?name={name}&type={t}'],capture_output=True,text=True)
-            res[t]=json.loads(r.stdout)
-        except Exception as e:
-            res[t]={'err':str(e)}
-    return name,res
-with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
-    for name,res in ex.map(doh,names):
-        json.dump(res,open(f'{OUT}/dns/{name}.json','w'))
-def http(name):
-    try:
-        r=subprocess.run(['curl','-sS','-m','15','-L','--compressed','-A','Mozilla/5.0','-D',f'{OUT}/subs/{name}.hdr','-o',f'{OUT}/subs/{name}.body','-w','%{http_code} %{url_effective} %{content_type} %{size_download}',f'https://{name}/'],capture_output=True,text=True)
-        return name,r.stdout.strip(),r.stderr.strip()[:120]
-    except Exception as e:
-        return name,'ERR',str(e)[:120]
-with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-    for name,out,err in ex.map(http,names):
-        open(f'{OUT}/subs/{name}.status','w').write(out+' | '+err+'\n')
-# print concise summary to stdout too
-for n in names:
-    try:
-        print('SUB',n,'|',open(f'{OUT}/subs/{n}.status').read().strip())
-    except Exception: pass
-PY
-echo "### app/web page fetch"
-for u in https://hashflow.com/ https://app.hashflow.com/ https://docs.hashflow.com/ https://api.hashflow.com/; do
-  f=$(echo "$u" | sed 's#https\?://##; s#[/.:]#_#g')
-  curl -sS -m 25 -L --compressed -A 'Mozilla/5.0' -D "$OUT/web/$f.hdr" -o /tmp/body.$$ -w "$u CODE=%{http_code} URL=%{url_effective} TYPE=%{content_type} SIZE=%{size_download}\n" "$u"
-  head -c 250000 /tmp/body.$$ > "$OUT/web/$f.body"
-  cp "$OUT/web/$f.hdr" "$OUT/web/$f.headers" 2>/dev/null || true
-  rm -f /tmp/body.$$
+UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+B=https://hashflow.com
+for p in manifest.json asset-manifest.json robots.txt sitemap.xml .well-known/security.txt version.json env.js config.json static/js/main.81e4b79c.js static/css/main.9e9358ab.css; do
+  f=$(echo "$p" | tr '/.' '__')
+  curl -sS -m 40 -L --compressed -A "$UA" -D "$OUT/web/$f.hdr" -o "/tmp/b.$$" -w "$p CODE=%{http_code} SIZE=%{size_download} TYPE=%{content_type}\n" "$B/$p" || true
+  head -c 2600000 "/tmp/b.$$" > "$OUT/web/$f.body"; rm -f "/tmp/b.$$"
 done
 python3 - <<'PY'
-import re,glob,json,os
+import re,json,glob,os
 OUT='/tmp/out'
-# extract script/link urls from main pages
-urls=set()
-for f in glob.glob(OUT+'/web/*.body')+glob.glob(OUT+'/subs/*.body'):
-    try: t=open(f,'r',errors='replace').read(300000)
-    except Exception: continue
-    for m in re.findall(r'(?:src|href)=["\']([^"\']+)["\']', t):
-        if m.endswith('.js') or m.endswith('.mjs') or '/assets/' in m: urls.add((f.split('/')[-1].split('.body')[0], m[:300]))
-open(OUT+'/web/refs.json','w').write(json.dumps(sorted(urls), indent=0)[:500000])
-print('refs',len(urls))
+# analyze fetched js/html for endpoints & strings
+srcs={}
+for f in glob.glob(OUT+'/web/*.body'):
+    try: srcs[os.path.basename(f)]=open(f,'r',errors='replace').read()
+    except: pass
+alltxt='\n'.join(srcs.values())
+pats={
+ 'urls': r'https?://[A-Za-z0-9._~:/?#\[\]@!$&\'()*+,;=%-]{4,140}',
+ 'api_paths': r'["\'`](/?(?:api|v1|v2|rfq|quote|oauth|auth|users?|portfolio|tokens?|chains?|prices?|gas|nonce|tx|transaction|history|ws|socket|sse|graphql)[A-Za-z0-9_/\-{}.:]{1,80})["\'`]',
+ 'env_names': r'\b(?:REACT_APP|VITE|NEXT_PUBLIC)_[A-Z0-9_]{3,50}\b',
+ 'ws': r'wss?://[A-Za-z0-9._~:/?#\[\]@!$&\'()*+,;=%-]{4,140}',
+}
+res={}
+for k,p in pats.items():
+    vals=sorted(set(re.findall(p, alltxt)))
+    res[k]=vals[:400]
+    print('###',k,len(vals))
+    for v in vals[:120]: print(' ',v)
+json.dump(res, open(OUT+'/web/analysis.json','w'), indent=1)
+# chunk refs from js
+chunks=sorted(set(re.findall(r'static/js/[A-Za-z0-9_.~-]+\.chunk\.js', alltxt)) | set(re.findall(r'"(?:static/js/)?(\d+\.[a-f0-9]+\.chunk\.js)"', alltxt)))
+open(OUT+'/web/chunks.txt','w').write('\n'.join(chunks))
+print('chunks', len(chunks))
 PY
-echo "### npm"
-for pkg in "@hashflow%2Fsdk" "@hashflow%2Fhashflow-js" "hashflow-js" "@hashflow%2Frouter-sdk" "@hashflow%2Fcontracts"; do
-  f=$(echo "$pkg" | tr '%/' '__')
-  curl -sS -m 20 "https://registry.npmjs.org/$pkg" -o "$OUT/npm/$f.json" -w "npm $pkg code=%{http_code} size=%{size_download}\n" || true
+echo "### fetch chunks"
+i=0
+if [ -f /tmp/out/web/chunks.txt ]; then
+while read -r c; do
+  [ -z "$c" ] && continue
+  i=$((i+1)); [ $i -gt 40 ] && break
+  f=$(echo "$c" | tr '/.' '__')
+  curl -sS -m 30 -L --compressed -A "$UA" -o "/tmp/c.$$" -w "chunk $c CODE=%{http_code} SIZE=%{size_download}\n" "$B/static/js/$c" || true
+  head -c 1500000 "/tmp/c.$$" > "$OUT/web/chunk_$f.body"; rm -f "/tmp/c.$$"
+done < /tmp/out/web/chunks.txt
+fi
+python3 - <<'PY'
+import re,glob,os,json
+OUT='/tmp/out'
+res={}
+for f in glob.glob(OUT+'/web/chunk_*.body'):
+    try: t=open(f,'r',errors='replace').read()
+    except: continue
+    for u in re.findall(r'https?://[A-Za-z0-9._~:/?#\[\]@!$&\'()*+,;=%-]{6,140}', t):
+        res.setdefault(u,0); res[u]+=1
+top=sorted(res.items(), key=lambda x:-x[1])
+open(OUT+'/web/chunk_urls.txt','w').write('\n'.join(f'{c} {u}' for u,c in top[:600]))
+print('chunk urls',len(top))
+for c,u in top[:120]: print(c,u)
+# api-ish strings in chunks
+api=set()
+for f in glob.glob(OUT+'/web/chunk_*.body'):
+    t=open(f,'r',errors='replace').read()
+    api |= set(re.findall(r'["\'`](/(?:api|v1|v2|rfq|quote|oauth|auth|user|portfolio|token|chain|price|gas|nonce|tx|history|ws|graphql)[A-Za-z0-9_/\-{}.:]{1,80})["\'`]', t))
+open(OUT+'/web/api_paths.txt','w').write('\n'.join(sorted(api)[:400]))
+print('api paths',len(api)); 
+for x in sorted(api)[:100]: print(' ',x)
+PY
+echo "### npm tarballs"
+cd /tmp/out/npm
+for pkg in "@hashflow/hashflow" "@hashflow/taker-js" "@hashflow/protocol" "@hashflow/market-maker" "@hashflow/contracts-evm" "@hashflow/governance"; do
+  url=$(curl -sS -m 20 "https://registry.npmjs.org/$(echo $pkg | sed 's#/#%2F#')" | python3 -c "import sys,json;d=json.load(sys.stdin);print(d['versions'][d['dist-tags']['latest']]['dist']['tarball'])" 2>/dev/null)
+  [ -z "$url" ] && continue
+  nm=$(echo "$pkg" | tr '/@' '__'); mkdir -p "x_$nm"
+  curl -sS -m 60 -L "$url" -o "x_$nm.tgz" -w "tgz $pkg CODE=%{http_code} SIZE=%{size_download}\n" || true
+  tar -xzf "x_$nm.tgz" -C "x_$nm" 2>/dev/null || true
+  rm -f "x_$nm.tgz"
 done
-curl -sS -m 20 "https://registry.npmjs.org/-/v1/search?text=hashflow&size=25" -o "$OUT/npm/search.json" -w "npm search code=%{http_code}\n" || true
-echo "### api probes"
-for path in "" "health" "v1" "v1/health" "api" "api/v1" "swagger" "swagger.json" "openapi.json" "rfq" "v1/rfq" "quote" "v1/quote" "status" "ping" "version" "api/health" "api/status" "docs" "graphql"; do
+grep -rEho 'https?://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]{6,140}' /tmp/out/npm/x_* 2>/dev/null | sort | uniq -c | sort -rn | head -150 > /tmp/out/npm/urls.txt || true
+cat /tmp/out/npm/urls.txt
+echo "### npm api paths"
+grep -rEho '["'"'"'`]/(v1|v2|api|rfq|quote|oauth|auth)[A-Za-z0-9_/-]{0,80}["'"'"'`]' /tmp/out/npm/x_* 2>/dev/null | sort | uniq -c | sort -rn | head -120 > /tmp/out/npm/api_paths.txt || true
+cat /tmp/out/npm/api_paths.txt
+echo "### docs"
+curl -sS -m 30 -L -A "$UA" -D /tmp/out/docs/root.hdr -o /tmp/out/docs/root.html -w "docs CODE=%{http_code} SIZE=%{size_download}\n" https://docs.hashflow.com/hashflow || true
+grep -oE 'href="[^"]+"' /tmp/out/docs/root.html | sort -u | head -80 > /tmp/out/docs/links.txt
+cat /tmp/out/docs/links.txt
+curl -sS -m 30 -L -A "$UA" -o /tmp/out/docs/sitemap.xml -w "docs sitemap CODE=%{http_code} SIZE=%{size_download}\n" https://docs.hashflow.com/sitemap.xml || true
+curl -sS -m 30 -L -A "$UA" -o /tmp/out/docs/robots.txt -w "docs robots CODE=%{http_code} SIZE=%{size_download}\n" https://docs.hashflow.com/robots.txt || true
+echo "### api with browser headers"
+for path in "" "rfq" "v1/rfq" "quote" "v1/quote" "v1/chains" "chains" "v1/tokens" "tokens" "health" "v1/prices" "prices"; do
   f=$(echo "$path" | tr '/' '_'); [ -z "$f" ] && f=root
-  curl -sS -m 15 -L -A 'Mozilla/5.0' -D "$OUT/api/$f.hdr" -o "$OUT/api/$f.body" -w "api/$path CODE=%{http_code} TYPE=%{content_type} SIZE=%{size_download} FINAL=%{url_effective}\n" "https://api.hashflow.com/$path" || true
+  curl -sS -m 20 -A "$UA" -H "Origin: https://hashflow.com" -H "Referer: https://hashflow.com/" -H "Accept: application/json, text/plain, */*" -D "/tmp/out/api/$f.hdr" -o "/tmp/out/api/$f.body" -w "api/$path CODE=%{http_code} SIZE=%{size_download} TYPE=%{content_type}\n" "https://api.hashflow.com/$path" || true
 done
+head -c 600 /tmp/out/api/rfq.body 2>/dev/null; echo
 echo "### DONE $(date -u +%FT%TZ)"
