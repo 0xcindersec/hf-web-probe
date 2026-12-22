@@ -1,0 +1,27 @@
+# Hashflow
+
+> Agents can also search and read this documentation through its [MCP server](https://docs.hashflow.com/hashflow/~gitbook/mcp).
+
+## Pages
+
+- [Hashflow](https://docs.hashflow.com/hashflow/hashflow/llms.txt)
+  - [Introduction](https://docs.hashflow.com/hashflow/hashflow/introduction.md)
+  - [Protocol Fees & Revenue Share](https://docs.hashflow.com/hashflow/hashflow/protocol-fees-and-revenue-share.md)
+- [Market Making](https://docs.hashflow.com/hashflow/market-making/llms.txt)
+  - [How To Guides](https://docs.hashflow.com/hashflow/market-making/how-to-guides.md): A variety of how-tos for common market making needs
+  - [Getting Started - API v3](https://docs.hashflow.com/hashflow/market-making/getting-started-api-v3.md)
+- [Taker](https://docs.hashflow.com/hashflow/taker/llms.txt)
+  - [Getting Started - API v3](https://docs.hashflow.com/hashflow/taker/getting-started-api-v3.md)
+- [HFT & Governance](https://docs.hashflow.com/hashflow/hft-and-governance/llms.txt)
+  - [Background](https://docs.hashflow.com/hashflow/hft-and-governance/background.md)
+  - [Allocation and Distribution](https://docs.hashflow.com/hashflow/hft-and-governance/allocation-and-distribution.md)
+  - [Release Schedule](https://docs.hashflow.com/hashflow/hft-and-governance/release-schedule.md)
+  - [Community Incentives](https://docs.hashflow.com/hashflow/hft-and-governance/community-incentives.md)
+    - [Rewards Timeline](https://docs.hashflow.com/hashflow/hft-and-governance/community-incentives/rewards-timeline.md)
+    - [NFT Holders Rewards](https://docs.hashflow.com/hashflow/hft-and-governance/community-incentives/nft-holders-rewards.md)
+    - [Trading Rewards](https://docs.hashflow.com/hashflow/hft-and-governance/community-incentives/trading-rewards.md)
+    - [Market Making Rewards](https://docs.hashflow.com/hashflow/hft-and-governance/community-incentives/market-making-rewards.md)
+  - [Community Treasury](https://docs.hashflow.com/hashflow/hft-and-governance/community-treasury.md)
+- [Company](https://docs.hashflow.com/hashflow/company/llms.txt)
+  - [Brand & Logos](https://docs.hashflow.com/hashflow/company/brand-and-logos.md)
+  - [Official Links](https://docs.hashflow.com/hashflow/company/official-links.md)

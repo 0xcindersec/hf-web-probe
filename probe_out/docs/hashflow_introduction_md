@@ -1,0 +1,9 @@
+> For the complete documentation index, see [llms.txt](https://docs.hashflow.com/hashflow/llms.txt). Markdown versions of documentation pages are available by appending `.md` to page URLs; this page is available as [Markdown](https://docs.hashflow.com/hashflow/hashflow/introduction.md). Agents can also search and read this documentation through its [MCP server](https://docs.hashflow.com/hashflow/~gitbook/mcp).
+
+# Introduction
+
+Hashflow uses DeFi-native RFQs to fetch quotes from market makers. Instead of a constant-product pricing function commonly used by AMMs, Hashflow allows market makers to source liquidity from anywhere and price assets using off-chain pricing functions. \
+\
+By moving pricing off-chain, market makers can use more sophisticated pricing strategies that factor in off-chain data like historic asset prices, volatility, and other real-world information that allows them to effectively price assets. \
+\
+Market makers are required to cryptographically sign quotes that remain unchanged for the duration of the trade. This ensures that the price is guaranteed, traders are protected against slippage, and cannot be front-run or sandwich attacked.&#x20;
